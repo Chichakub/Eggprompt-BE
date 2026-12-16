@@ -35,7 +35,7 @@ public class HealthLogService {
     private record LossDay(long id, LocalDate date, String houseName, String flockCode,
                            int deadCount, int cullCount, String remark) {}
 
-    private record Flock(String farmId, LocalDate receivedDate, int initialCount, int currentCount) {}
+    private record Flock(String farmId, LocalDate receivedDate, int initialCount, int currentCount, String status) {}
     private record DailyLog(long id, int deadCount, int cullCount, String symptomNote, String remark) {}
     private record Symptoms(String recordedAt, int sickCount, String symptomNote) {}
     private record EventDetails(String recordedAt, int recordedByUserId, int liveHenCount,
@@ -102,9 +102,7 @@ public class HealthLogService {
         return history;
     }
 
-    @Transactional
-    public Result create(String username, HealthLogController.Request request, String farmScope) {
-        User actor = actor(username);
+    private Flock lockFlock(User actor, int flockId, String farmScope) {
         boolean superAdmin = "Super Admin".equals(actor.getUserRole());
         String allowedFarm = superAdmin ? farmScope : actor.getFarmId();
         if (!superAdmin && allowedFarm == null) {
@@ -112,13 +110,13 @@ public class HealthLogService {
         }
 
         var rows = jdbc.query("""
-                SELECT h.farm_id, f.received_date, f.initial_count, f.current_count
+                SELECT h.farm_id, f.received_date, f.initial_count, f.current_count, f.status
                 FROM flocks f JOIN houses h ON h.house_id = f.house_id
                 WHERE f.flock_id = ? AND f.deleted_at IS NULL AND h.deleted_at IS NULL
                 FOR UPDATE OF f
                 """, (row, index) -> new Flock(row.getString("farm_id"),
                 row.getObject("received_date", LocalDate.class), row.getInt("initial_count"),
-                row.getInt("current_count")), request.flockId());
+                row.getInt("current_count"), row.getString("status")), flockId);
         if (rows.isEmpty()) {
             throw new ApiException(HttpStatus.NOT_FOUND, "ไม่พบฝูงไก่");
         }
@@ -127,6 +125,38 @@ public class HealthLogService {
             throw new ApiException(HttpStatus.FORBIDDEN, "ไม่มีสิทธิ์บันทึกข้อมูลของฝูงไก่นี้");
         }
 
+        return flock;
+    }
+
+    @Transactional
+    public TreatmentLogController.Result createTreatment(String username, TreatmentLogController.Request request,
+                                                         String farmScope) {
+        User actor = actor(username);
+        Flock flock = lockFlock(actor, request.flockId(), farmScope);
+        if ("RETIRED".equals(flock.status()) || flock.currentCount() <= 0) {
+            throw new ApiException(HttpStatus.CONFLICT, "ฝูงนี้ปลดระวางแล้วหรือไม่มีไก่คงเหลือ");
+        }
+        if (request.recordDate().isBefore(flock.receivedDate()) || request.recordDate().isAfter(LocalDate.now(FARM_ZONE))) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "วันที่ให้ต้องอยู่ระหว่างวันที่รับฝูงและวันนี้");
+        }
+        String name = request.productName().strip();
+        String unit = request.unit().strip();
+        String remark = clean(request.remark());
+        Long id = jdbc.queryForObject("""
+                INSERT INTO daily_treatment_logs
+                    (flock_id, record_date, product_type, product_name, quantity, unit, remark, created_by_user_id, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP AT TIME ZONE 'UTC')
+                RETURNING treatment_log_id
+                """, Long.class, request.flockId(), request.recordDate(), request.productType(), name,
+                request.quantity(), unit, remark, actor.getUserId());
+        return new TreatmentLogController.Result(id, request.flockId(), request.recordDate(), request.productType(),
+                name, request.quantity(), unit, remark, actor.getUserId());
+    }
+
+    @Transactional
+    public Result create(String username, HealthLogController.Request request, String farmScope) {
+        User actor = actor(username);
+        Flock flock = lockFlock(actor, request.flockId(), farmScope);
         validate(request, flock);
         // The flock lock serializes first inserts and subsequent updates for this flock.
         var dailyLogs = jdbc.query("""

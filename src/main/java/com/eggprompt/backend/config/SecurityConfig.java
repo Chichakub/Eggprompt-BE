@@ -55,7 +55,12 @@ public class SecurityConfig {
                         .hasAnyAuthority("Super Admin", "Farm Admin")
                         .requestMatchers(HttpMethod.POST, "/v1/flocks", "/api/flocks", "/flocks")
                         .hasAnyAuthority("Super Admin", "Farm Admin", "Farm Staff")
-                        .requestMatchers(HttpMethod.POST, "/api/health-logs", "/health-logs")
+                        .requestMatchers(HttpMethod.GET, "/api/products", "/products",
+                                "/api/treatment-logs/flocks", "/treatment-logs/flocks",
+                                "/api/treatment-logs", "/treatment-logs")
+                        .hasAnyAuthority("Super Admin", "Farm Admin", "Farm Staff")
+                        .requestMatchers(HttpMethod.POST, "/api/health-logs", "/health-logs",
+                                "/api/treatment-logs", "/treatment-logs")
                         .hasAnyAuthority("Super Admin", "Farm Admin", "Farm Staff")
                         .requestMatchers(HttpMethod.GET, "/api/health-logs/loss-history", "/health-logs/loss-history")
                         .hasAnyAuthority("Super Admin", "Farm Admin", "Farm Staff")
