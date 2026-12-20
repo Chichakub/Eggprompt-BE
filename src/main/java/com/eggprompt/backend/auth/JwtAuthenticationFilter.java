@@ -26,6 +26,12 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     private static final List<String> ROLES = List.of("Super Admin", "Farm Admin", "Farm Staff", "Finance Staff");
 
     @Override
+    protected boolean shouldNotFilterAsyncDispatch() {
+        // Re-authenticate the resumed finance request in the stateless security chain.
+        return false;
+    }
+
+    @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
         return request.getRequestURI().equals(request.getContextPath() + "/v1/auth/login");
     }
