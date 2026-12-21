@@ -64,13 +64,21 @@ public class HealthCaseService {
     private static final RowMapper<DailyLog> DAILY_LOG = (row, index) -> new DailyLog(
             row.getLong("health_log_id"), row.getInt("flock_id"), row.getString("house_name"), row.getString("remark"));
 
+    // All fields used by the decoder are part of the key, including the full note.
+    private final org.springframework.util.ConcurrentLruCache<DailyLog, List<Summary>> decodedCases =
+            new org.springframework.util.ConcurrentLruCache<>(1024, this::summaries);
+
+    private List<Summary> summaries(DailyLog row) {
+        return row.remark().lines().filter(line -> CASE_LINE.matcher(line).find())
+                .map(line -> summary(row, decode(line))).toList();
+    }
+
     public List<Summary> list(String username, String scope) {
         var rows = jdbc.query(LOGS + " AND strpos(d.remark, ?) > 0", DAILY_LOG, access(username, scope).farmId(), CASE_PREFIX);
         return rows.stream()
-                .flatMap(row -> Arrays.stream(row.remark().split("\n"))
-                        .filter(line -> CASE_LINE.matcher(line).find())
-                        .map(line -> summary(row, decode(line))))
-                .sorted(Comparator.comparing((Summary item) -> Instant.parse(item.createdAt())).reversed())
+                .flatMap(row -> (row.remark().length() > 16384 ? summaries(row) : decodedCases.get(row)).stream())
+                .sorted(Comparator.comparing((Summary item) -> Instant.parse(item.createdAt())).reversed()
+                        .thenComparing(Summary::id))
                 .toList();
     }
 
