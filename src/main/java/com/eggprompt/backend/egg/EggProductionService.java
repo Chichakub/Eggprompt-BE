@@ -86,14 +86,15 @@ public class EggProductionService {
             JOIN public.users u ON u.user_id=e.created_by_user_id
             WHERE e.deleted_at IS NULL AND f.deleted_at IS NULL AND h.deleted_at IS NULL AND h.farm_id=?
             ORDER BY e.record_date DESC,e.egg_log_id DESC
-            """,(r,i)->{
+            """,EggProductionService::readLog,farm);
+    }
+    public static Log readLog(java.sql.ResultSet r, int index) throws java.sql.SQLException {
                 var values=new Request(r.getInt("flock_id"),r.getDate("record_date").toLocalDate(),
                     r.getInt("grade_jumbo_qty"),r.getInt("grade_0_qty"),r.getInt("grade_1_qty"),r.getInt("grade_2_qty"),
                     r.getInt("grade_3_qty"),r.getInt("grade_4_qty"),r.getInt("grade_5_qty"),r.getInt("defective_qty"),
                     r.getString("egg_lot_number"),r.getString("collection_round"));
                 return new Log(r.getLong("egg_log_id"),r.getString("house_name"),r.getString("flock_code"),
                     r.getString("username"),values,summarize(values));
-            },farm);
     }
     private void checkLog(com.eggprompt.backend.user.User u,long id,String scope) {
         var rows=jdbc.queryForList("""

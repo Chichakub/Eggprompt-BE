@@ -29,10 +29,10 @@ public class HealthLogService {
 
     public record Result(long healthLogId, int flockId, LocalDate recordDate, int liveHenCount,
                          int deadCount, int cullCount, int sickCount, int currentCount) {}
-    public record LossHistory(String id, LocalDate recordDate, String recordedAt, String houseName, String flockCode,
+    public record LossHistory(String id, int houseId, LocalDate recordDate, String recordedAt, String houseName, String flockCode,
                               int deadCount, int cullCount, String deathCause, String cullCause, String remark) {}
 
-    private record LossDay(long id, LocalDate date, String houseName, String flockCode,
+    private record LossDay(long id, int houseId, LocalDate date, String houseName, String flockCode,
                            int deadCount, int cullCount, String remark) {}
 
     private record Flock(String farmId, LocalDate receivedDate, int initialCount, int currentCount, String status) {}
@@ -59,17 +59,24 @@ public class HealthLogService {
         if (!StringUtils.hasText(farmId)) {
             throw new ApiException(HttpStatus.FORBIDDEN, "กรุณาเลือกฟาร์มก่อนดูประวัติสุขภาพ");
         }
+        return readLosses(farmId, true);
+    }
+
+    private final org.springframework.util.ConcurrentLruCache<LossDay, List<LossHistory>> decodedLosses =
+            new org.springframework.util.ConcurrentLruCache<>(1024, this::lossEntries);
+
+    public List<LossHistory> readLosses(String farmId, boolean recentOnly) {
         var days = jdbc.query("""
-                SELECT d.health_log_id, d.record_date, h.house_name, f.flock_code, d.dead_count, d.cull_count, d.remark
+                SELECT d.health_log_id, h.house_id, d.record_date, h.house_name, f.flock_code, d.dead_count, d.cull_count, d.remark
                 FROM daily_health_logs d JOIN flocks f ON f.flock_id = d.flock_id
                 JOIN houses h ON h.house_id = f.house_id
                 WHERE h.farm_id = ? AND d.deleted_at IS NULL AND (d.dead_count > 0 OR d.cull_count > 0)
                 ORDER BY d.record_date DESC, d.health_log_id DESC
-                LIMIT 100
-                """, (row, index) -> new LossDay(row.getLong("health_log_id"),
+                """ + (recentOnly ? " LIMIT 100" : ""), (row, index) -> new LossDay(row.getLong("health_log_id"), row.getInt("house_id"),
                 row.getObject("record_date", LocalDate.class), row.getString("house_name"), row.getString("flock_code"),
                 row.getInt("dead_count"), row.getInt("cull_count"), row.getString("remark")), farmId);
-        return days.stream().flatMap(day -> lossEntries(day).stream()).toList();
+        return days.stream().flatMap(day -> (day.remark() != null && day.remark().length() > 16384
+                ? lossEntries(day) : decodedLosses.get(day)).stream()).toList();
     }
 
     private List<LossHistory> lossEntries(LossDay day) {
@@ -86,7 +93,7 @@ public class HealthLogService {
                 int culled = event.path("cullCount").asInt(0);
                 if (dead < 0 || culled < 0 || dead > remainingDead || culled > remainingCulled
                         || (dead == 0 && culled == 0)) continue;
-                history.add(new LossHistory(day.id() + "-" + index, day.date(), event.path("recordedAt").asText(null),
+                history.add(new LossHistory(day.id() + "-" + index, day.houseId(), day.date(), event.path("recordedAt").asText(null),
                         day.houseName(), day.flockCode(), dead, culled, event.path("deathCause").asText(null),
                         event.path("cullCause").asText(null), event.path("remark").asText(null)));
                 remainingDead -= dead;
@@ -96,7 +103,7 @@ public class HealthLogService {
             }
         }
         if (remainingDead > 0 || remainingCulled > 0) {
-            history.add(new LossHistory(day.id() + "-daily", day.date(), null, day.houseName(), day.flockCode(),
+            history.add(new LossHistory(day.id() + "-daily", day.houseId(), day.date(), null, day.houseName(), day.flockCode(),
                     remainingDead, remainingCulled, null, null, null));
         }
         return history;
