@@ -12,6 +12,9 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.*;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import java.math.BigDecimal;
 import java.time.*;
 import java.util.*;
@@ -54,7 +57,7 @@ public class FinanceController {
     record Entry(@Valid @NotNull Category category, @NotNull @Positive @Digits(integer=12,fraction=2) BigDecimal amount,
                  @NotNull LocalDate date, @NotNull @Pattern(regexp="CASH|TRANSFER") String payment,
                  @Size(max=120) String party, @Size(max=120) String reference, @Size(max=500) String details) {}
-    record Decision(@NotNull @Pattern(regexp="PENDING|APPROVED|REJECTED") String status,
+    record Decision(@NotNull @Pattern(regexp="PENDING|APPROVED|REJECTED|DIRECT|DIRECT_PENDING") String status,
                     @Size(max=500) String reason) {}
 
     @GetMapping("/categories")
@@ -62,6 +65,7 @@ public class FinanceController {
         return db.queryForList("SELECT kind,name FROM finance_categories WHERE farm_id=? ORDER BY name",access().farm());
     }
 
+    @Transactional
     @PostMapping("/categories")
     @ResponseStatus(CREATED)
     public Category category(@Valid @RequestBody Category body) {
@@ -99,6 +103,7 @@ public class FinanceController {
             """,actor.farm(),start,start.plusMonths(1));
     }
 
+    @Transactional
     @PostMapping
     @ResponseStatus(CREATED)
     public void create(@Valid @RequestBody Entry e) {
@@ -114,13 +119,27 @@ public class FinanceController {
         if (count==0) throw new ApiException(BAD_REQUEST,"ไม่พบหมวดหมู่ในฟาร์มนี้");
     }
 
+    @Transactional
     @PostMapping("/{id}/cancellation")
     public void cancel(@PathVariable("id") int id,@Valid @RequestBody Decision d) {
         var actor = access();
         if (!"APPROVED".equals(d.status()) && (d.reason()==null || d.reason().isBlank()))
             throw new ApiException(BAD_REQUEST,"กรุณาระบุเหตุผล");
         int count;
-        if ("PENDING".equals(d.status())) {
+        if ("DIRECT".equals(d.status()) || "DIRECT_PENDING".equals(d.status())) {
+            if (!actor.canReview()) throw new ApiException(FORBIDDEN,"ไม่มีสิทธิ์ยกเลิกโดยตรง");
+            // Direct cancellations have no reviewer. Only finish a legacy request owned by this admin.
+            count = "DIRECT_PENDING".equals(d.status()) ? db.update("""
+                UPDATE finance_requests a SET status='APPROVED',response=?,reviewed_at=now()
+                FROM finance_records r WHERE a.record_id=r.id AND r.farm_id=? AND r.id=?
+                AND a.status='PENDING' AND a.requested_by=?
+                """,d.reason(),actor.farm(),id,actor.user()) : db.update("""
+                INSERT INTO finance_requests(record_id,reason,requested_by,status,reviewed_at)
+                SELECT id,?,?,'APPROVED',now() FROM finance_records WHERE id=? AND farm_id=?
+                ON CONFLICT DO NOTHING
+                """,d.reason(),actor.user(),id,actor.farm());
+        } else if ("PENDING".equals(d.status())) {
+            if (actor.canReview()) throw new ApiException(BAD_REQUEST,"กรุณายืนยันยกเลิกรายการโดยตรง");
             count = db.update("""
                 INSERT INTO finance_requests(record_id,reason,requested_by)
                 SELECT id,?,? FROM finance_records WHERE id=? AND farm_id=? ON CONFLICT DO NOTHING
@@ -133,8 +152,14 @@ public class FinanceController {
                 AND a.status='PENDING' AND a.requested_by<>?
                 """,d.status(),d.reason(),actor.user(),actor.farm(),id,actor.user());
         }
-        if (count!=1) throw new ApiException(CONFLICT,"ตรวจสอบสถานะคำขออีกครั้ง ห้ามอนุมัติคำขอของตนเอง");
-        changes.publish(actor.farm());
+        if (count!=1) throw new ApiException(CONFLICT,"สถานะรายการเปลี่ยนไป กรุณาเปิดรายการอีกครั้ง");
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override public void afterCommit() { changes.publish(actor.farm()); }
+            });
+        } else {
+            changes.publish(actor.farm());
+        }
     }
 
     @GetMapping("/notifications")
@@ -150,7 +175,7 @@ public class FinanceController {
             JOIN users u ON u.user_id=a.requested_by
             WHERE r.farm_id=? AND (
                 (? AND a.status='PENDING' AND a.requested_by<>?)
-                OR (a.requested_by=? AND a.status IN ('APPROVED','REJECTED'))
+                OR (a.requested_by=? AND a.reviewed_by IS NOT NULL AND a.status IN ('APPROVED','REJECTED'))
             )
             ORDER BY event_time DESC, a.id DESC
             """, actor.farm(), actor.canReview(), actor.user(), actor.user());

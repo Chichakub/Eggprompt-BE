@@ -88,6 +88,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 }
                 var authentication = new UsernamePasswordAuthenticationToken(user.getUsername(), null,
                         List.of(new SimpleGrantedAuthority(user.getUserRole())));
+                authentication.setDetails(user.getUserId());
                 SecurityContextHolder.getContext().setAuthentication(authentication);
             } catch (JwtException | IllegalArgumentException exception) {
                 SecurityContextHolder.clearContext();

@@ -46,7 +46,7 @@ public class HouseService {
 
     @Transactional
     public HouseResponse create(String username, HouseRequest req, String farmScope) {
-        User actor = writer(username);
+        User actor = activeUser(username);
 
         String farmId;
         if (isSuperAdmin(actor)) {
@@ -106,10 +106,13 @@ public class HouseService {
         if (!actor.isActive()) {
             throw new ApiException(HttpStatus.FORBIDDEN, "บัญชีนี้ถูกระงับ");
         }
+        if (!isSuperAdmin(actor) && !FARM_ADMIN.equals(actor.getUserRole()) && !"Farm Staff".equals(actor.getUserRole())) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "ไม่มีสิทธิ์เข้าถึงโรงเรือน");
+        }
         return actor;
     }
 
-    /* ผู้ที่เพิ่ม/แก้ไข/ลบได้: Super Admin และ Farm Admin*/
+    /* ผู้ที่แก้ไข/ลบได้: Super Admin และ Farm Admin*/
     private User writer(String username) {
         User actor = activeUser(username);
         if (!isSuperAdmin(actor) && !FARM_ADMIN.equals(actor.getUserRole())) {

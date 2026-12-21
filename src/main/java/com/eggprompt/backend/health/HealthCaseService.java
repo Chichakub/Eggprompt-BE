@@ -122,6 +122,9 @@ public class HealthCaseService {
     @Transactional
     public Detail update(String username, String scope, UUID id, Update request) {
         Access access = access(username, scope);
+        if ("Farm Staff".equals(access.actor().getUserRole())) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "ไม่มีสิทธิ์แก้ไขเคสสุขภาพ");
+        }
         int flockId = find(access.farmId(), id, false).flockId();
         // Daily health writes lock the flock before its daily rows.
         var flock = jdbc.queryForList("""

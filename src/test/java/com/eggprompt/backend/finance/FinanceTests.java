@@ -48,7 +48,10 @@ class FinanceTests {
         u.setUserRole("Finance Staff");
         assertEquals("A",controller.access().farm());
         assertThrows(ApiException.class,()->controller.cancel(1,new FinanceController.Decision("APPROVED","")));
+        for (String mode : new String[]{"DIRECT","DIRECT_PENDING"})
+            assertThrows(ApiException.class,()->controller.cancel(1,new FinanceController.Decision(mode,"test")));
         u.setUserRole("Farm Admin");
+        assertThrows(ApiException.class,()->controller.cancel(1,new FinanceController.Decision("PENDING","test")));
         assertTrue(controller.access().canReview());
         assertThrows(ApiException.class,()->controller.cancel(1,new FinanceController.Decision("REJECTED"," ")));
         u.setFarmId(null);
@@ -62,6 +65,10 @@ class FinanceTests {
         assertEquals("B", controller.access().farm());
         assertTrue(controller.access().canReview());
         verifyNoInteractions(db);
+        when(db.update(contains("INSERT INTO finance_requests"),eq("test"),eq(1),eq(5),eq("B"))).thenReturn(1);
+        controller.cancel(5,new FinanceController.Decision("DIRECT","test"));
+        when(db.update(contains("a.requested_by=?"),eq("test"),eq("B"),eq(6),eq(1))).thenReturn(1);
+        controller.cancel(6,new FinanceController.Decision("DIRECT_PENDING","test"));
         when(db.update(anyString(),eq("APPROVED"),eq("ok"),eq(1),eq("B"),eq(5),eq(1))).thenReturn(1);
         var pending = changes.listen("B", ((FinanceChanges.Cursor) changes.listen("B",null).getResult()).version());
         assertDoesNotThrow(() -> controller.cancel(5,new FinanceController.Decision("APPROVED","ok")));
