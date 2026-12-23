@@ -55,6 +55,13 @@ class AdminFarmTests {
     }
     @AfterEach void close() { context.close(); }
     String token() { return "Bearer "+context.getBean(JwtService.class).generateToken(actor); }
+    @Test void farmPagesSortNewestFirstWithAStableTieBreaker() {
+        context.getBean(AdminFarmService.class).list("super","","all",0,10);
+        var page=org.mockito.ArgumentCaptor.forClass(Pageable.class);
+        verify(farms).findAll(any(Specification.class),page.capture());
+        org.junit.jupiter.api.Assertions.assertEquals(List.of("createdAt","farmId"), page.getValue().getSort().stream().map(Sort.Order::getProperty).toList());
+        org.junit.jupiter.api.Assertions.assertTrue(page.getValue().getSort().stream().allMatch(Sort.Order::isDescending));
+    }
     @Test void onlySuperAdminMayInspectOrReadSummary() throws Exception {
         mvc.perform(get("/v1/admin/farms")).andExpect(status().isUnauthorized());
         for(String role:List.of("Farm Admin","Farm Staff","Finance Staff")) {
