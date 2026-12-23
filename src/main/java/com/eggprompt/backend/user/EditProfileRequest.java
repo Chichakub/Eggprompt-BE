@@ -9,7 +9,6 @@ public record EditProfileRequest(
         @Size(max = 255, message = "ชื่อ - สกุลต้องไม่เกิน 255 ตัวอักษร")
         String fullName,
 
-        @NotBlank(message = "กรุณากรอกอีเมล")
         @Email(message = "รูปแบบอีเมลไม่ถูกต้อง")
         @Size(max = 255, message = "อีเมลต้องไม่เกิน 255 ตัวอักษร")
         String email,
@@ -18,4 +17,8 @@ public record EditProfileRequest(
         @Size(max = 20, message = "เบอร์โทรศัพท์ต้องไม่เกิน 20 ตัวอักษร")
         String phoneNumber
 ) {
+    public EditProfileRequest {
+        email = email == null || email.isBlank()
+                ? null : email.trim().toLowerCase(java.util.Locale.ROOT);
+    }
 }

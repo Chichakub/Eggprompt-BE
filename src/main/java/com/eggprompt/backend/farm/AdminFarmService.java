@@ -50,9 +50,11 @@ public class AdminFarmService {
         if (!search.isBlank()) {
             String value = "%" + search.trim().toLowerCase(Locale.ROOT).replace("\\","\\\\").replace("%","\\%").replace("_","\\_") + "%";
             spec = spec.and((r,q,cb) -> cb.or(cb.like(cb.lower(r.get("farmName")),value,'\\'),
-                    cb.like(cb.lower(r.get("ownerName")),value,'\\'), cb.like(cb.lower(r.get("farmId")),value,'\\')));
+                    cb.like(cb.lower(r.get("ownerName")),value,'\\'), cb.like(cb.lower(r.get("farmId")),value,'\\'),
+                    cb.like(cb.lower(r.get("farmRegistrationNumber")),value,'\\')));
         }
-        Page<Farm> result = farms.findAll(spec,PageRequest.of(page,size,Sort.by("farmId")));
+        Page<Farm> result = farms.findAll(spec,PageRequest.of(page,size,
+                Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("farmId"))));
         return new FarmPage(result.getContent().stream().map(this::view).toList(),result.getTotalElements(),result.getTotalPages(),page);
     }
     public Summary summary(String username) {

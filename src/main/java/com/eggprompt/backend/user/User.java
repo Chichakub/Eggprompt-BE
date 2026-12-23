@@ -40,7 +40,8 @@ public class User {
     @Column(name = "email", length = 255)
     private String email;
 
-    @Column(name = "user_code")
+    @org.hibernate.annotations.Generated(event = org.hibernate.generator.EventType.INSERT)
+    @Column(name = "user_code", nullable = false, insertable = false, updatable = false)
     private String userCode;
 
     @Column(name = "full_name")

@@ -8,7 +8,6 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.Locale;
 
 @Service
 @RequiredArgsConstructor
@@ -29,12 +28,16 @@ public class UserService {
         }
 
         String fullName = request.fullName().trim();
-        String email = request.email().trim().toLowerCase(Locale.ROOT);
+        String email = request.email();
         String phone = normalizePhone(request.phoneNumber());
 
         if (fullName.isBlank()) throw new ApiException(HttpStatus.BAD_REQUEST, "กรุณากรอกชื่อ - สกุล");
+        boolean optionalEmail = java.util.List.of("Farm Staff", "Finance Staff").contains(user.getUserRole());
+        if (email == null && !optionalEmail) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "กรุณากรอกอีเมล");
+        }
 
-        if (userRepository.existsByEmailNormalizedAndUserIdNot(email, user.getUserId())) {
+        if (email != null && userRepository.existsByEmailNormalizedAndUserIdNot(email, user.getUserId())) {
             throw new ApiException(HttpStatus.CONFLICT, "อีเมลนี้ถูกใช้งานแล้ว");
         }
 

@@ -28,6 +28,9 @@ public class Farm {
     @Column(name = "farm_id", length = 20)
     private String farmId;
 
+    @Column(name = "created_at", nullable = false, insertable = false, updatable = false)
+    private java.time.Instant createdAt;
+
     @Column(name = "farm_name", nullable = false, length = 255)
     private String farmName;
 
